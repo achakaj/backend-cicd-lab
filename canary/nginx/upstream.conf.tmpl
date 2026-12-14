@@ -1,0 +1,17 @@
+# Modele de configuration nginx du canary (les poids sont remplaces par scripts/canary.sh)
+upstream express_backend {
+    server express-stable:3000 weight=__STABLE_WEIGHT__;
+__CANARY_LINE__
+}
+
+server {
+    listen 80;
+
+    location / {
+        proxy_pass http://express_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # conteneur qui a repondu (utile pour le debogage)
+        add_header X-Upstream $upstream_addr always;
+    }
+}

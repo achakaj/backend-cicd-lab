@@ -1,0 +1,59 @@
+# Exercice 2 : deploiement canary de l'API Express (demo locale)
+# nginx envoie environ 90 % du trafic a la version stable et 10 % a la nouvelle version.
+# Pilote par scripts/canary.sh (start, check, promote, rollback, auto, stop).
+name: express-canary
+
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD manquant}
+      MYSQL_DATABASE: products_express
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" -e 'SELECT 1' > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  # version en production
+  express-stable:
+    image: ${EXPRESS_STABLE_IMAGE:-express-api:stable}
+    environment:
+      DB_HOST: mysql
+      DB_DATABASE: products_express
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      API_KEY: ${API_KEY:?API_KEY manquante}
+      APP_VERSION: stable
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # nouvelle version testee sur une petite part du trafic
+  express-canary:
+    image: ${EXPRESS_CANARY_IMAGE:-express-api:canary}
+    environment:
+      DB_HOST: mysql
+      DB_DATABASE: products_express
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      # CANARY_API_KEY permet de simuler une version defectueuse (401) pour tester le rollback
+      API_KEY: ${CANARY_API_KEY:-${API_KEY}}
+      APP_VERSION: canary
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # point d'entree unique ; la configuration active est ecrite par scripts/canary.sh
+  front:
+    image: nginx:1.29-alpine
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+    ports:
+      - "${CANARY_FRONT_PORT:-8088}:80"
+    depends_on:
+      express-stable:
+        condition: service_healthy
+      express-canary:
+        condition: service_healthy
