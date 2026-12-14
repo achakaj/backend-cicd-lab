@@ -11,10 +11,9 @@
 	</parent>
 	<groupId>com.example</groupId>
 	<artifactId>product-api-spring</artifactId>
-	<!-- version 1.0 : le jar s'appelle product-api-spring-1.0.jar -->
 	<version>1.0</version>
 	<name>product-api-spring</name>
-	<description>API produits Spring Boot (Lab 11)</description>
+	<description>API produits Spring Boot (Lab 13, CI/CD)</description>
 
 	<properties>
 		<java.version>21</java.version>
@@ -63,10 +62,25 @@
 	</dependencies>
 
 	<build>
+		<!-- nom fixe : target/app.jar, un seul jar possible dans le Dockerfile -->
+		<finalName>app</finalName>
 		<plugins>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
+			</plugin>
+			<!-- tests d'integration *IT (MySQL) lances par "mvn verify", rapports dans target/failsafe-reports -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-failsafe-plugin</artifactId>
+				<executions>
+					<execution>
+						<goals>
+							<goal>integration-test</goal>
+							<goal>verify</goal>
+						</goals>
+					</execution>
+				</executions>
 			</plugin>
 		</plugins>
 	</build>

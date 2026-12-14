@@ -9,6 +9,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
@@ -27,6 +28,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+// H2 force meme si SPRING_DATASOURCE_URL est defini (CI) : @TestPropertySource passe avant les variables d'environnement
+@TestPropertySource(locations = "classpath:application-test.properties")
 class ProductControllerTest {
 
     private static final String AUTH = "Bearer test-key";
@@ -117,6 +120,8 @@ class ProductControllerTest {
     @Test
     void healthAndDocsArePublic() throws Exception {
         mvc.perform(get("/health")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
+        // /api/health est public aussi (pas de cle API)
+        mvc.perform(get("/api/health")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths.length()", greaterThanOrEqualTo(1)));
     }

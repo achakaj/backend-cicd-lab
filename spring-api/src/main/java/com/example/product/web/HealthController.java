@@ -8,12 +8,13 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
-// Endpoint public utilise par le HEALTHCHECK Docker et par Postman
+// Endpoint public utilise par le HEALTHCHECK Docker et par le smoke test de la CD
+// /api/health est demande par le lab 13, /health est garde pour les labs precedents
 @RestController
 @Tag(name = "Health", description = "Etat du service (public)")
 public class HealthController {
 
-    @GetMapping("/health")
+    @GetMapping({"/health", "/api/health"})
     @Operation(summary = "Etat de l'API", description = "Public, sans cle API", operationId = "health")
     @ApiResponse(responseCode = "200", description = "API disponible")
     public Map<String, String> health() {

@@ -1,3 +1,4 @@
+# rien de compile sur la machine ne doit entrer dans l'image
 target
 .idea
 .vscode
@@ -10,5 +11,4 @@ Dockerfile
 .dockerignore
 *.md
 openapi.yaml
-spring-openapi.yaml
 .mvn/wrapper/maven-wrapper.jar

@@ -14,7 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 
 // Exercice 2 : protege /api/** avec Authorization: Bearer <API_KEY>
-// /health, Swagger UI et /v3/api-docs restent publics
+// /health, /api/health, Swagger UI et /v3/api-docs restent publics
 @Component
 public class ApiKeyFilter extends OncePerRequestFilter {
 
@@ -27,6 +27,9 @@ public class ApiKeyFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
+        if (path.equals("/api/health")) {
+            return true;
+        }
         return !(path.equals("/api") || path.startsWith("/api/"));
     }
 
