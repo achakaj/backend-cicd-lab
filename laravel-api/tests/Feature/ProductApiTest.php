@@ -24,6 +24,8 @@ class ProductApiTest extends TestCase
     public function test_health_is_public(): void
     {
         $this->getJson('/health')->assertOk()->assertExactJson(['status' => 'UP']);
+        // /api/health est public lui aussi (pas de cle API)
+        $this->getJson('/api/health')->assertOk()->assertExactJson(['status' => 'UP']);
     }
 
     public function test_list_returns_plain_array(): void

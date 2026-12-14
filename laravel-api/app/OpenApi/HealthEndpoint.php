@@ -23,3 +23,22 @@ use OpenApi\Attributes as OA;
 class HealthEndpoint
 {
 }
+
+#[OA\Get(
+    path: '/api/health',
+    operationId: 'apiHealth',
+    description: 'Public, sans cle API (smoke test de la CD)',
+    summary: "Etat de l'API",
+    security: [],
+    tags: ['Health'],
+    responses: [
+        new OA\Response(
+            response: 200,
+            description: 'API disponible',
+            content: new OA\JsonContent(properties: [new OA\Property(property: 'status', type: 'string', example: 'UP')])
+        ),
+    ]
+)]
+class ApiHealthEndpoint
+{
+}

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Demarrage du conteneur PHP-FPM : attend MySQL, migre, puis lance FPM
+# Demarrage du conteneur Laravel : attend MySQL, migre (au demarrage, pas au build), puis lance Apache
 set -e
 
 if [ -z "$APP_KEY" ]; then
@@ -7,9 +7,9 @@ if [ -z "$APP_KEY" ]; then
   exit 1
 fi
 
-# attente de la base (max 60 s)
+# attente de la base (60 s maximum)
 i=0
-# le code PHP est volontairement entre apostrophes (pas d expansion shell)
+# le code PHP est volontairement entre apostrophes (pas d'expansion shell)
 # shellcheck disable=SC2016
 until php -r '
   try {
@@ -30,7 +30,6 @@ done
 php artisan migrate --force
 # seeder idempotent (ne fait rien si la table contient deja des produits)
 php artisan db:seed --force
-# caches de config et de routes (il n'existe pas de commande env:cache)
 php artisan config:cache
 php artisan route:cache
 

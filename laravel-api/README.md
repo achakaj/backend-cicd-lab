@@ -1,39 +1,31 @@
-# product-api-laravel
+# laravel-api
 
-API produits en Laravel 12 (PHP 8.3), partie du Lab 11. Contrat commun avec les versions Spring et Express : voir le README a la racine du depot.
+API produits en Laravel 12 (PHP 8.3), reprise du Lab 11 et adaptee au Lab 13 : `GET /api/health`, image Apache (etape 16) a la place de PHP-FPM + nginx, migrations au demarrage du conteneur et plus au build.
 
 ## Lancer en local
 
 ```bash
-cp .env.example .env          # renseigner DB_PASSWORD et API_KEY
+cp .env.example .env          # puis DB_PASSWORD et API_KEY
 composer install
 php artisan key:generate
-php artisan migrate:fresh --seed
+php artisan migrate --seed
 php artisan serve --port=8000
 ```
 
 ## Tests
 
 ```bash
-php artisan test     # PHPUnit, RefreshDatabase sur SQLite en memoire (phpunit.xml)
+php artisan test                               # SQLite en memoire (valeurs de phpunit.xml)
+php artisan test --log-junit reports/junit.xml # rapport JUnit, comme dans la CI
 ```
 
-## Documentation (l5-swagger)
-
-- Swagger UI : http://localhost:8000/docs (configure dans `config/l5-swagger.php`, le defaut du paquet est /api/documentation)
-- Spec JSON : http://localhost:8000/docs-spec, fichier genere dans `storage/api-docs/api-docs.json` (et `.yaml`)
-- `composer openapi:export` regenere la doc et copie le YAML dans `openapi.yaml`
-
-Les annotations sont ecrites en attributs PHP 8 (`#[OA\Get(...)]`) : swagger-php 7 ne lit plus les docblocks `@OA\...` sans le paquet doctrine/annotations.
+Dans la CI, `DB_CONNECTION=mysql` et `DB_DATABASE=test_db` sont definis au niveau du job. Les `<env>` de `phpunit.xml` n'ecrasent pas une variable deja definie (pas d'attribut `force`), donc les memes tests tournent sur le MySQL du service.
 
 ## Docker
 
-Un seul `Dockerfile` avec deux cibles :
-
 ```bash
-docker build --target app   -t lab11/product-api-laravel:1.0 .        # PHP-FPM
-docker build --target nginx -t lab11/product-api-laravel-nginx:1.0 .  # Nginx (fastcgi_pass)
-docker build -f docker/Dockerfile.before -t lab11/product-api-laravel:before .  # version naive (exercice 3)
+docker build -t laravel-api:local .
+docker run -e APP_KEY=base64:... -e DB_HOST=... -e DB_DATABASE=... -e DB_USERNAME=... -e DB_PASSWORD=... -e API_KEY=... -p 8000:8080 laravel-api:local
 ```
 
-L'entrypoint attend MySQL, lance `php artisan migrate --force`, le seeder, `config:cache`, `route:cache`, puis `php-fpm`. `APP_KEY` vient de l'environnement. Nginx lit `PHP_FPM_HOST` (nom du service PHP-FPM).
+`php:8.3-apache`, Composer copie depuis `composer:2`, `pdo_mysql`, `mod_rewrite`, DocumentRoot sur `public/`, Apache sur le port 8080 en utilisateur `www-data`, `APP_KEY` fournie a l'execution, HEALTHCHECK sur `/api/health`.
