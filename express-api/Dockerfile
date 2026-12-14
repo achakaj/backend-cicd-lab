@@ -4,9 +4,16 @@ FROM node:20-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 
+# correctifs de securite des paquets Alpine (Node 20 est en fin de vie, l'image de base n'est plus reconstruite)
+RUN apk upgrade --no-cache
+
 # dependances de production seulement ("--only=production" est obsolete, remplace par --omit=dev)
+# puis suppression de npm/npx/corepack : inutiles a l'execution et source de la plupart des alertes Trivy
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN npm ci --omit=dev \
+ && npm cache clean --force \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /root/.npm
 
 # code source (tests, rapports, .env exclus par .dockerignore)
 COPY --chown=node:node app.js server.js openapi.yaml ./

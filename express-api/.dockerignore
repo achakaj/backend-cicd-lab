@@ -10,4 +10,5 @@ eslint.config.js
 .gitignore
 Dockerfile
 .dockerignore
+.trivyignore
 *.md

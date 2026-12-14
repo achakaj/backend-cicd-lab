@@ -20,8 +20,9 @@ RUN java -Djarmode=tools -jar target/app.jar extract --layers --launcher --desti
 
 # ---- Etape 2 : image d'execution, JRE seulement ----
 FROM eclipse-temurin:21-jre-alpine AS runtime
-# utilisateur non root
-RUN addgroup -S app && adduser -S app -G app
+# correctifs de securite des paquets Alpine, puis utilisateur non root
+RUN apk upgrade --no-cache \
+ && addgroup -S app && adduser -S app -G app
 WORKDIR /app
 # jar en couches : dependances (changent rarement) puis code (change souvent)
 COPY --from=build --chown=app:app /src/extracted/dependencies/ ./

@@ -18,6 +18,7 @@ storage/api-docs/*
 bootstrap/cache/*.php
 Dockerfile
 .dockerignore
+.trivyignore
 openapi.yaml
 *.md
 .phpunit.result.cache

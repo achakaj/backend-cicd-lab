@@ -9,6 +9,7 @@ target
 .env.*
 Dockerfile
 .dockerignore
+.trivyignore
 *.md
 openapi.yaml
 .mvn/wrapper/maven-wrapper.jar

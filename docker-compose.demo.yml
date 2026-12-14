@@ -32,6 +32,13 @@ services:
       API_KEY: ${API_KEY:?API_KEY manquante}
     ports:
       - "${SPRING_HOST_PORT:-8080}:8080"
+    # meme test que le HEALTHCHECK de l'image, avec plus de temps : la JVM demarre lentement sur une machine chargee
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 180s
     depends_on:
       mysql:
         condition: service_healthy

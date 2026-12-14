@@ -25,7 +25,13 @@ RUN composer dump-autoload --optimize --classmap-authoritative --no-dev \
 # ---- Etape 2 : image finale Apache ----
 FROM php:8.3-apache AS runtime
 # extension MySQL + opcache, mod_rewrite pour le .htaccess de Laravel
+# puis correctifs Debian et suppression des en-tetes de compilation (inutiles a l'execution, alertes Trivy)
+# hadolint ignore=DL3005
 RUN docker-php-ext-install pdo_mysql opcache \
+ && apt-get update \
+ && apt-get upgrade -y \
+ && apt-get purge -y --auto-remove linux-libc-dev libc6-dev libc-dev-bin \
+ && rm -rf /var/lib/apt/lists/* \
  && a2enmod rewrite \
  && { \
       echo 'opcache.enable=1'; \

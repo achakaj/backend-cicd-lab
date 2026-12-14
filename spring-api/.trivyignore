@@ -1,0 +1,4 @@
+# Failles acceptees temporairement (relues a chaque mise a jour de Spring Boot)
+# spring-webmvc 6.2.x : correctif seulement dans Spring Framework 7 (Spring Boot 4), migration hors du perimetre du lab
+CVE-2026-47884
+CVE-2026-47890

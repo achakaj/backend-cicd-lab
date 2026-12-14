@@ -124,6 +124,8 @@ jobs:
           format: table
           severity: HIGH,CRITICAL
           ignore-unfixed: true
+          # failles acceptees et justifiees, une liste par image
+          trivyignores: ${{ matrix.context }}/.trivyignore
           exit-code: "1"
 
   # Publication sur GHCR : seulement apres une CI reussie sur main (workflow_run)
@@ -216,6 +218,8 @@ jobs:
           format: table
           severity: HIGH,CRITICAL
           ignore-unfixed: true
+          # failles acceptees et justifiees, une liste par image
+          trivyignores: ${{ matrix.context }}/.trivyignore
           exit-code: "1"
 
       # 2) push : les couches viennent du cache, ce build est quasi instantane
