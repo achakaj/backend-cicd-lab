@@ -1,0 +1,167 @@
+# CD de demonstration : apres une publication reussie des images (Docker Build), on deploie
+# les trois images GHCR sur le runner avec docker-compose.demo.yml, on lance les smoke tests,
+# puis on detruit tout. Un deploiement reel sur un VPS (SSH) est optionnel, voir le job deploy-vps.
+name: CD Demo
+
+on:
+  workflow_run:
+    workflows: ["Docker Build"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# un seul deploiement a la fois, les suivants attendent (pas d'annulation en plein deploiement)
+concurrency:
+  group: cd-demo
+  cancel-in-progress: false
+
+jobs:
+  deploy-demo:
+    name: Deploiement demo + smoke tests
+    # seulement si Docker Build a reussi ET venait d'une CI (donc a publie des images),
+    # pas pour un Docker Build lance a la main sans push
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'workflow_run')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # environnement GitHub "demo" (regles de protection et secrets d'environnement possibles)
+    environment: demo
+    # lecture des paquets GHCR (prives par defaut)
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout du commit publie
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Proprietaire en minuscules
+        id: owner
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: echo "lc=${OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Connexion a GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # au premier push, les trois Docker Build tournent en parallele : la premiere CD peut
+      # arriver avant que les deux autres images existent. Dans ce cas on saute proprement,
+      # la CD declenchee par la derniere image fera le deploiement complet.
+      - name: Verifier que les trois images existent
+        id: images
+        env:
+          PREFIX: ghcr.io/${{ steps.owner.outputs.lc }}
+        run: |
+          ready=true
+          for img in spring-api express-api laravel-api; do
+            if docker manifest inspect "$PREFIX/$img:latest" > /dev/null 2>&1; then
+              echo "Image trouvee : $PREFIX/$img:latest"
+            else
+              echo "::notice::Image absente pour l'instant : $PREFIX/$img:latest"
+              ready=false
+            fi
+          done
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+
+      # secrets de la demo : API_KEY vient du secret s'il existe, sinon une cle jetable.
+      # Les valeurs sont masquees dans les logs et ecrites dans un fichier hors du depot.
+      - name: Preparer l'environnement de la demo
+        if: steps.images.outputs.ready == 'true'
+        env:
+          API_KEY_SECRET: ${{ secrets.API_KEY }}
+          PREFIX: ghcr.io/${{ steps.owner.outputs.lc }}
+        run: |
+          if [ -n "$API_KEY_SECRET" ]; then api_key="$API_KEY_SECRET"; else api_key=$(openssl rand -hex 24); fi
+          root_pw=$(openssl rand -hex 16)
+          app_pw=$(openssl rand -hex 16)
+          app_key="base64:$(openssl rand -base64 32)"
+          for v in "$api_key" "$root_pw" "$app_pw" "$app_key"; do echo "::add-mask::$v"; done
+          {
+            echo "IMAGE_PREFIX=$PREFIX"
+            echo "IMAGE_TAG=latest"
+            echo "MYSQL_ROOT_PASSWORD=$root_pw"
+            echo "DB_USERNAME=app"
+            echo "DB_PASSWORD=$app_pw"
+            echo "API_KEY=$api_key"
+            echo "LARAVEL_APP_KEY=$app_key"
+          } > "$RUNNER_TEMP/demo.env"
+          # la cle est transmise aux etapes suivantes par l'environnement, jamais affichee
+          echo "API_KEY=$api_key" >> "$GITHUB_ENV"
+
+      - name: Demarrer la stack
+        if: steps.images.outputs.ready == 'true'
+        run: |
+          docker compose -f docker-compose.demo.yml --env-file "$RUNNER_TEMP/demo.env" pull
+          docker compose -f docker-compose.demo.yml --env-file "$RUNNER_TEMP/demo.env" up -d --wait --wait-timeout 300
+          docker compose -f docker-compose.demo.yml --env-file "$RUNNER_TEMP/demo.env" ps
+
+      # le script lit BASE_URL et API_KEY ; ports par defaut du compose
+      - name: Smoke tests
+        if: steps.images.outputs.ready == 'true'
+        run: |
+          chmod +x scripts/smoke-test.sh
+          BASE_URL=http://localhost:8080 ./scripts/smoke-test.sh
+          BASE_URL=http://localhost:3000 ./scripts/smoke-test.sh
+          BASE_URL=http://localhost:8000 ./scripts/smoke-test.sh
+
+      - name: Logs en cas d'echec
+        if: failure() && steps.images.outputs.ready == 'true'
+        run: docker compose -f docker-compose.demo.yml --env-file "$RUNNER_TEMP/demo.env" logs --no-color --tail 200
+
+      # nettoyage systematique (conteneurs + volume de la demo)
+      - name: Arreter la stack
+        if: always() && steps.images.outputs.ready == 'true'
+        run: |
+          docker compose -f docker-compose.demo.yml --env-file "$RUNNER_TEMP/demo.env" down -v
+          rm -f "$RUNNER_TEMP/demo.env"
+
+  # Deploiement reel OPTIONNEL sur un VPS par SSH. Ignore si les secrets ne sont pas configures.
+  deploy-vps:
+    name: Deploiement VPS (optionnel)
+    needs: deploy-demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+    # les secrets ne sont pas utilisables dans "if:", on les teste via l'environnement
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/backend-cicd-lab' }}
+    steps:
+      - name: Secrets de deploiement absents
+        if: env.DEPLOY_HOST == '' || env.DEPLOY_USER == '' || env.DEPLOY_SSH_KEY == '' || env.DEPLOY_KNOWN_HOSTS == ''
+        run: |
+          echo "::notice::DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY ou DEPLOY_KNOWN_HOSTS absent, deploiement VPS ignore"
+
+      # cle de l'hote epinglee (known_hosts fourni en secret) : pas de StrictHostKeyChecking=no
+      - name: Deployer par SSH
+        if: env.DEPLOY_HOST != '' && env.DEPLOY_USER != '' && env.DEPLOY_SSH_KEY != '' && env.DEPLOY_KNOWN_HOSTS != ''
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd '$DEPLOY_PATH' && docker compose -f docker-compose.demo.yml pull && docker compose -f docker-compose.demo.yml up -d --wait"
+          rm -f ~/.ssh/deploy_key
+
+  notify-failure:
+    needs: [deploy-demo, deploy-vps]
+    if: failure()
+    uses: ./.github/workflows/notify-slack.yml
+    secrets:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

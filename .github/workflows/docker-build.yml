@@ -1,0 +1,236 @@
+# Construction des images Docker, scan Trivy et publication sur GHCR
+#
+# Declencheurs :
+#  - workflow_run : quand un des trois workflows CI se termine sur main. Ce declencheur n'existe
+#    que dans la version du fichier presente sur la branche par defaut (main) : une modification
+#    de ce fichier dans une PR n'a aucun effet sur workflow_run tant qu'elle n'est pas fusionnee.
+#  - pull_request : valide les Dockerfiles avant la fusion (build + scan, jamais de push).
+#  - workflow_dispatch : reconstruit les trois images a la main (sans push).
+name: Docker Build
+
+on:
+  workflow_run:
+    workflows: ["Spring Boot CI", "Express.js CI", "Laravel CI"]
+    types: [completed]
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - "spring-api/**"
+      - "express-api/**"
+      - "laravel-api/**"
+      - ".github/workflows/docker-build.yml"
+  workflow_dispatch:
+
+# Actions tierces : epinglees au moins sur une version majeure ; trivy-action est epinglee par SHA complet
+# (un tag peut etre deplace apres coup, un SHA non). Dependabot (github-actions) propose les mises a jour.
+
+# moindre privilege par defaut ; seul le job de publication obtient packages: write
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-build-${{ github.event.workflow_run.head_sha || github.ref }}-${{ github.event.workflow_run.name || 'all' }}
+  cancel-in-progress: false
+
+jobs:
+  # Choix des images a construire.
+  # "matrix" n'est pas disponible dans le "if:" d'un job (il est evalue avant l'expansion de la matrice),
+  # donc on calcule ici la liste : en workflow_run, seulement l'API dont la CI vient de REUSSIR ;
+  # en pull_request ou workflow_dispatch, les trois.
+  select:
+    name: Selection des images
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - name: Calculer la matrice
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          WF_NAME: ${{ github.event.workflow_run.name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          all='[
+            {"workflow":"Spring Boot CI","context":"spring-api","image":"spring-api"},
+            {"workflow":"Express.js CI","context":"express-api","image":"express-api"},
+            {"workflow":"Laravel CI","context":"laravel-api","image":"laravel-api"}
+          ]'
+          if [ "$EVENT" = "workflow_run" ]; then
+            if [ "$CONCLUSION" != "success" ]; then
+              echo "La CI \"$WF_NAME\" a fini en \"$CONCLUSION\" : aucune image construite"
+              matrix='[]'
+            else
+              matrix=$(jq -c --arg n "$WF_NAME" '[.[] | select(.workflow == $n)]' <<< "$all")
+            fi
+          else
+            matrix=$(jq -c '.' <<< "$all")
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "Images a construire : $matrix"
+
+  # Validation (PR et lancement manuel) : build, scan, aucun push, aucun droit d'ecriture
+  validate:
+    name: Build ${{ matrix.image }} (sans push)
+    needs: select
+    if: github.event_name != 'workflow_run' && needs.select.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.matrix) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # image chargee dans le daemon local du runner pour pouvoir la scanner
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          push: false
+          load: true
+          tags: local/${{ matrix.image }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+
+      # exercice 1 : rapport complet en artefact (ne bloque pas)
+      - name: Trivy (rapport SARIF)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: local/${{ matrix.image }}:${{ github.sha }}
+          format: sarif
+          output: trivy-${{ matrix.image }}.sarif
+          severity: HIGH,CRITICAL
+          exit-code: "0"
+
+      - name: Publier le rapport Trivy
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: trivy-${{ matrix.image }}-pr
+          path: trivy-${{ matrix.image }}.sarif
+          if-no-files-found: warn
+
+      # porte de securite : echec s'il reste une faille HIGH/CRITICAL corrigeable
+      - name: Trivy (porte HIGH/CRITICAL corrigeables)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: local/${{ matrix.image }}:${{ github.sha }}
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  # Publication sur GHCR : seulement apres une CI reussie sur main (workflow_run)
+  publish:
+    name: Build, scan et push ${{ matrix.image }}
+    needs: select
+    if: github.event_name == 'workflow_run' && needs.select.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # droits elargis seulement pour ce job : ecrire dans GitHub Packages
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.matrix) }}
+    steps:
+      # on construit le commit qui a ete TESTE, pas la derniere version de la branche par defaut
+      - name: Checkout du commit teste
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      # les noms d'image GHCR doivent etre en minuscules (un proprietaire "MonCompte" casse le push)
+      - name: Proprietaire en minuscules
+        id: owner
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: echo "lc=${OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # tags sha-<court> et latest, label OCI qui relie le paquet au depot
+      - name: Metadonnees (tags et labels)
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ steps.owner.outputs.lc }}/${{ matrix.image }}
+          tags: |
+            type=sha,format=short,prefix=sha-
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
+
+      # GITHUB_TOKEN est fourni automatiquement a CHAQUE run (depot public ou prive)
+      - name: Connexion a GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 1) build charge localement pour le scan (pas encore pousse)
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          push: false
+          load: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+      - name: Trivy (rapport SARIF)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ghcr.io/${{ steps.owner.outputs.lc }}/${{ matrix.image }}:latest
+          format: sarif
+          output: trivy-${{ matrix.image }}.sarif
+          severity: HIGH,CRITICAL
+          exit-code: "0"
+
+      - name: Publier le rapport Trivy
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: trivy-${{ matrix.image }}
+          path: trivy-${{ matrix.image }}.sarif
+          if-no-files-found: warn
+
+      # une image avec une faille HIGH/CRITICAL corrigeable n'est pas publiee
+      - name: Trivy (porte HIGH/CRITICAL corrigeables)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ghcr.io/${{ steps.owner.outputs.lc }}/${{ matrix.image }}:latest
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      # 2) push : les couches viennent du cache, ce build est quasi instantane
+      - name: Push sur GHCR
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+
+  notify-failure:
+    needs: [select, validate, publish]
+    if: failure()
+    uses: ./.github/workflows/notify-slack.yml
+    secrets:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

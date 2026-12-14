@@ -1,0 +1,75 @@
+# Demo de deploiement : les trois images publiees sur GHCR + un MySQL jetable.
+# Utilise par .github/workflows/cd-demo.yml et en local :
+#   docker compose -f docker-compose.demo.yml --env-file .env up -d --wait
+# Ports de l'hote configurables (valeurs par defaut 8080, 3000, 8000). MySQL n'est pas publie.
+
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD manquant}
+      # utilisateur applicatif, droits limites aux trois bases (voir deploy/mysql-init)
+      MYSQL_USER: ${DB_USERNAME:-app}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD manquant}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./deploy/mysql-init:/docker-entrypoint-initdb.d:ro
+    # vraie requete en TCP avec identifiants : pas "healthy" pendant l'initialisation
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" -e 'SELECT 1' > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  spring-api:
+    image: ${IMAGE_PREFIX:?IMAGE_PREFIX manquant (ex. ghcr.io/mon-compte)}/spring-api:${IMAGE_TAG:-latest}
+    environment:
+      # Spring lit SPRING_DATASOURCE_* (relaxed binding)
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/products_spring?useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: ${DB_USERNAME:-app}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      API_KEY: ${API_KEY:?API_KEY manquante}
+    ports:
+      - "${SPRING_HOST_PORT:-8080}:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  express-api:
+    image: ${IMAGE_PREFIX}/express-api:${IMAGE_TAG:-latest}
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_DATABASE: products_express
+      DB_USERNAME: ${DB_USERNAME:-app}
+      DB_PASSWORD: ${DB_PASSWORD}
+      API_KEY: ${API_KEY}
+      APP_VERSION: ${IMAGE_TAG:-latest}
+    ports:
+      - "${EXPRESS_HOST_PORT:-3000}:3000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  laravel-api:
+    image: ${IMAGE_PREFIX}/laravel-api:${IMAGE_TAG:-latest}
+    environment:
+      # APP_KEY fournie a l'execution, jamais dans l'image
+      APP_KEY: ${LARAVEL_APP_KEY:?LARAVEL_APP_KEY manquante (base64:...)}
+      APP_URL: http://localhost:${LARAVEL_HOST_PORT:-8000}
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_DATABASE: products_laravel
+      DB_USERNAME: ${DB_USERNAME:-app}
+      DB_PASSWORD: ${DB_PASSWORD}
+      API_KEY: ${API_KEY}
+    ports:
+      - "${LARAVEL_HOST_PORT:-8000}:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+volumes:
+  mysql-data:
