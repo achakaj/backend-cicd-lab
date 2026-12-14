@@ -14,8 +14,8 @@ reports/
 trivy-*.sarif
 trivy-*.txt
 
-# canary : configuration nginx generee par le script
-canary/nginx/active.conf
+# canary : configuration nginx generee par scripts/canary.sh
+canary/nginx/conf.d/default.conf
 
 # editeurs et systeme
 .idea/
