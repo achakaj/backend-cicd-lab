@@ -1,0 +1,11 @@
+# fins de ligne LF partout (scripts shell, mvnw, YAML des workflows)
+* text=auto eol=lf
+mvnw text eol=lf
+*.sh text eol=lf
+# scripts Windows en CRLF
+*.cmd text eol=crlf
+*.bat text eol=crlf
+# fichiers binaires
+*.jar binary
+*.png binary
+*.ico binary

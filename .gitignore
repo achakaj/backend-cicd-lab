@@ -1,0 +1,25 @@
+# secrets et configuration locale
+.env
+.env.*
+!.env.example
+
+# dependances et builds
+node_modules/
+vendor/
+target/
+
+# rapports de tests et de scan generes en local
+reports/
+**/reports/
+trivy-*.sarif
+trivy-*.txt
+
+# canary : configuration nginx generee par le script
+canary/nginx/active.conf
+
+# editeurs et systeme
+.idea/
+.vscode/
+*.log
+.DS_Store
+Thumbs.db
