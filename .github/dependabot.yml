@@ -1,0 +1,38 @@
+# Mises a jour automatiques des dependances (une PR par mise a jour, chaque semaine)
+version: 2
+updates:
+  # dependances Maven de l'API Spring
+  - package-ecosystem: maven
+    directory: /spring-api
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  # dependances npm de l'API Express
+  - package-ecosystem: npm
+    directory: /express-api
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  # dependances Composer de l'API Laravel
+  - package-ecosystem: composer
+    directory: /laravel-api
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  # images de base des trois Dockerfiles
+  - package-ecosystem: docker
+    directories:
+      - /spring-api
+      - /express-api
+      - /laravel-api
+    schedule:
+      interval: weekly
+
+  # versions des actions utilisees dans .github/workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
