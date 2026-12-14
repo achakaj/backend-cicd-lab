@@ -16,8 +16,17 @@ function createApp({ repo = mysqlRepository(), apiKey } = {}) {
   app.disable('x-powered-by');
   app.use(express.json());
 
-  // routes publiques
-  app.get('/health', (req, res) => res.json({ status: 'UP' }));
+  // version de l'app dans un en-tete : sert a compter le trafic stable / canary
+  const version = process.env.APP_VERSION || 'dev';
+  app.use((req, res, next) => {
+    res.set('X-App-Version', version);
+    next();
+  });
+
+  // routes publiques (/api/health est utilise par le smoke test de la CD)
+  const health = (req, res) => res.json({ status: 'UP' });
+  app.get('/health', health);
+  app.get('/api/health', health);
   app.get('/api-docs.json', (req, res) => res.json(spec));
   app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(spec));
 

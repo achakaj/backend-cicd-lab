@@ -2,9 +2,10 @@ node_modules
 npm-debug.log
 .env
 .env.*
-!.env.example
 reports
+coverage
 test
+eslint.config.js
 .git
 .gitignore
 Dockerfile

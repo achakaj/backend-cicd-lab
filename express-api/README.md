@@ -1,34 +1,33 @@
-# product-api-express
+# express-api
 
-API produits en Express 5 (Node 22, CommonJS), partie du Lab 11. Contrat commun avec les versions Spring et Laravel : voir le README a la racine du depot.
+API produits en Express 5 (CommonJS), reprise du Lab 11 et adaptee au Lab 13 : Jest + Supertest a la place de Mocha, jest-junit, ESLint, `GET /api/health`, variables `DB_*` alignees sur Laravel.
 
 ## Lancer en local
 
 ```bash
 cp .env.example .env     # puis renseigner DB_PASSWORD et API_KEY
-npm install
-npm start                # ou npm run dev (node --watch), port 3000
+npm ci
+npm start                # port 3000 (PORT pour changer)
 ```
 
-Au demarrage, `server.js` cree la table `products` si elle n'existe pas et insere trois produits si elle est vide. `app.js` exporte l'application sans `listen()` pour Supertest.
+`server.js` cree la table `products` si besoin et insere trois produits si elle est vide. `app.js` exporte l'application sans `listen()` pour Supertest.
 
-## Tests
+## Lint et tests
 
 ```bash
-npm test         # Mocha + Supertest, depot en memoire (jamais la base de dev)
-npm run test:api # Newman sur l'environnement dev (collection dans ../postman)
+npm run lint             # ESLint (configuration flat dans eslint.config.js)
+npm run lint:fix
+npm test                 # Jest, rapport JUnit dans reports/junit.xml
 ```
 
-## Documentation
-
-- Swagger UI : http://localhost:3000/api-docs
-- Spec brute : http://localhost:3000/api-docs.json
-- Source unique : `openapi.yaml` (chargee avec js-yaml, copie dans `../docs/express-openapi.yaml`)
+- `test/products.test.js` : routes HTTP avec un depot en memoire.
+- `test/productRepository.test.js` : depot MySQL avec un pool simule (`jest.mock`).
+- `test/mysql.integration.test.js` : vrai MySQL, lance seulement si `DB_HOST` est defini (c'est le cas dans la CI).
 
 ## Docker
 
 ```bash
-docker build -t lab11/product-api-express:1.0 .
+docker build -t express-api:local .
 ```
 
-`npm ci --omit=dev`, utilisateur `node`, HEALTHCHECK sur `/health` avec wget, `CMD ["node", "server.js"]`.
+`node:20-alpine`, `npm ci --omit=dev`, utilisateur `node`, HEALTHCHECK sur `/api/health`, `CMD ["node", "server.js"]`.

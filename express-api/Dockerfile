@@ -1,15 +1,14 @@
-# Image de l'API Express (Lab 11)
-# Pas de "npm run build" : une app Express simple n'a pas d'etape de build.
-FROM node:22-alpine
+# Image de l'API Express (Lab 13). Pas d'etape de build : une app Express simple n'en a pas.
+FROM node:20-alpine
 
 ENV NODE_ENV=production
 WORKDIR /app
 
-# dependances de production seulement (--only=production est obsolete)
+# dependances de production seulement ("--only=production" est obsolete, remplace par --omit=dev)
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-# code source (voir .dockerignore pour ce qui est exclu)
+# code source (tests, rapports, .env exclus par .dockerignore)
 COPY --chown=node:node app.js server.js openapi.yaml ./
 COPY --chown=node:node src ./src
 
@@ -18,9 +17,9 @@ USER node
 
 EXPOSE 3000
 
-# node:alpine n'a pas curl : on utilise wget de busybox
+# node:alpine n'a pas curl : wget de busybox sur /api/health
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=5 \
-  CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
+  CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
 
-# vrai point d'entree du projet (et pas src/index.js)
+# vrai point d'entree du projet
 CMD ["node", "server.js"]
