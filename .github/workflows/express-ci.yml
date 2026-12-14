@@ -1,0 +1,107 @@
+# CI de l'API Express : installation reproductible, lint, tests Jest (unitaires + integration MySQL)
+# Le nom "Express.js CI" est reutilise par docker-build.yml (workflow_run).
+name: Express.js CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "express-api/**"
+      - ".github/workflows/express-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "express-api/**"
+      - ".github/workflows/express-ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: express-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: express-api
+
+jobs:
+  lint-test:
+    name: Lint et tests (Node 20)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # MySQL jetable pour le test d'integration (identifiants de test uniquement)
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: test_db
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+          --health-start-period=20s
+
+    # Express lit les memes noms que Laravel (DB_*)
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: test_db
+      DB_USERNAME: root
+      DB_PASSWORD: root
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Node 20 + cache npm base sur le package-lock.json du sous-projet
+      - name: Installer Node.js 20
+        uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: express-api/package-lock.json
+
+      # installation exacte depuis package-lock.json (echoue si le lock n'est pas a jour)
+      - name: Installer les dependances
+        run: npm ci
+
+      # le lint passe AVANT les tests ; un echec arrete le job (continue-on-error vaut false par defaut)
+      - name: ESLint
+        run: npm run lint
+
+      - name: Attendre MySQL
+        run: |
+          for i in $(seq 1 30); do
+            if mysqladmin ping -h 127.0.0.1 -uroot -proot --silent; then
+              echo "MySQL pret"; exit 0
+            fi
+            echo "MySQL pas encore pret ($i/30)"; sleep 2
+          done
+          echo "MySQL injoignable"; exit 1
+
+      # Jest + Supertest ; jest-junit ecrit reports/junit.xml
+      - name: Tests Jest
+        run: npm test -- --ci
+
+      - name: Publier le rapport JUnit
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: express-junit-report
+          path: express-api/reports/junit.xml
+          if-no-files-found: warn
+          retention-days: 14
+
+  notify-failure:
+    needs: [lint-test]
+    if: failure()
+    uses: ./.github/workflows/notify-slack.yml
+    secrets:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

@@ -1,0 +1,19 @@
+# configuration yamllint du depot (workflows, compose, dependabot)
+extends: default
+ignore: |
+  node_modules/
+  vendor/
+  target/
+  laravel-api/
+  spring-api/
+  express-api/
+rules:
+  # "on:" est une cle GitHub Actions, pas un booleen
+  truthy:
+    allowed-values: ["true", "false"]
+    check-keys: false
+  document-start: disable
+  line-length:
+    max: 160
+  comments:
+    min-spaces-from-content: 1

@@ -1,0 +1,131 @@
+# CI de l'API Laravel : Composer, migrations sur MySQL, tests PHPUnit avec rapport JUnit
+# Le nom "Laravel CI" est reutilise par docker-build.yml (workflow_run).
+name: Laravel CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "laravel-api/**"
+      - ".github/workflows/laravel-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "laravel-api/**"
+      - ".github/workflows/laravel-ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: laravel-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# "php artisan" n'a pas d'option --working-dir : on fixe le dossier de travail ici
+defaults:
+  run:
+    working-directory: laravel-api
+
+jobs:
+  test:
+    name: Tests PHPUnit (PHP 8.3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # MySQL jetable (identifiants de test uniquement, pas un secret)
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: test_db
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+          --health-start-period=20s
+
+    # variables lues par Laravel ; elles passent avant .env et avant les <env> de phpunit.xml (sans force)
+    env:
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: test_db
+      DB_USERNAME: root
+      DB_PASSWORD: root
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # PHP 8.3 et pas 8.2 : le composer.lock (Laravel 12) contient des paquets qui demandent PHP 8.3
+      # coverage: none (xdebug ralentit fortement les tests ; pcov si un rapport de couverture est voulu)
+      - name: Installer PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring, pdo_mysql, zip
+          tools: composer:v2
+          coverage: none
+
+      # cache Composer : dossier de cache de composer, cle sur composer.lock
+      - name: Dossier de cache Composer
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer
+        uses: actions/cache@v6
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-composer-${{ hashFiles('laravel-api/composer.lock') }}
+          restore-keys: ${{ runner.os }}-composer-
+
+      - name: Preparer .env
+        run: cp .env.example .env
+
+      - name: Installer les dependances
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      # cle de chiffrement propre a ce run (jamais versionnee)
+      - name: Generer APP_KEY
+        run: php artisan key:generate
+
+      - name: Attendre MySQL
+        run: |
+          for i in $(seq 1 30); do
+            if mysqladmin ping -h 127.0.0.1 -uroot -proot --silent; then
+              echo "MySQL pret"; exit 0
+            fi
+            echo "MySQL pas encore pret ($i/30)"; sleep 2
+          done
+          echo "MySQL injoignable"; exit 1
+
+      # migrations sur le MySQL du service (verifie que le schema s'applique sur MySQL 8)
+      - name: Migrations
+        run: php artisan migrate --force
+
+      # tests Feature sur MySQL (RefreshDatabase), rapport JUnit pour l'artefact
+      - name: Tests PHPUnit
+        run: |
+          mkdir -p reports
+          php artisan test --log-junit reports/junit.xml
+
+      - name: Publier le rapport JUnit
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: laravel-junit-report
+          path: laravel-api/reports/junit.xml
+          if-no-files-found: warn
+          retention-days: 14
+
+  notify-failure:
+    needs: [test]
+    if: failure()
+    uses: ./.github/workflows/notify-slack.yml
+    secrets:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

@@ -1,0 +1,40 @@
+# Exercice 3 : notification Slack en cas d'echec, workflow reutilisable (appele par les autres)
+# Si le secret SLACK_WEBHOOK_URL n'existe pas, l'etape est ignoree et le job reste vert.
+name: Notification Slack
+
+on:
+  workflow_call:
+    secrets:
+      SLACK_WEBHOOK_URL:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    name: Prevenir Slack
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # un secret ne peut pas etre teste directement dans "if:", on passe par une variable d'environnement
+    env:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+    steps:
+      - name: Webhook absent, rien a envoyer
+        if: env.SLACK_WEBHOOK_URL == ''
+        run: echo "::notice::SLACK_WEBHOOK_URL non configure, notification ignoree"
+
+      # le contexte github est celui du workflow appelant (nom, branche, run)
+      # les valeurs passent par env (pas d'injection dans le script) et le webhook n'est jamais affiche
+      - name: Envoyer le message
+        if: env.SLACK_WEBHOOK_URL != ''
+        env:
+          REPO: ${{ github.repository }}
+          WORKFLOW: ${{ github.workflow }}
+          BRANCH: ${{ github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          text=$(printf 'Echec CI sur %s\nWorkflow : %s\nBranche : %s\nRun : %s' "$REPO" "$WORKFLOW" "$BRANCH" "$RUN_URL")
+          jq -n --arg text "$text" '{text: $text}' \
+            | curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK_URL" > /dev/null
+          echo "Notification envoyee"

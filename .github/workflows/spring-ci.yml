@@ -1,0 +1,155 @@
+# CI de l'API Spring Boot : compile, lance les tests unitaires (H2) et d'integration (MySQL)
+# Le nom "Spring Boot CI" est reutilise par docker-build.yml (workflow_run) : ne pas le changer seul.
+name: Spring Boot CI
+
+on:
+  # push sur main, seulement si le code Spring ou ce fichier change
+  push:
+    branches: [main]
+    paths:
+      - "spring-api/**"
+      - ".github/workflows/spring-ci.yml"
+  # pull requests vers main (memes filtres de chemins)
+  pull_request:
+    branches: [main]
+    paths:
+      - "spring-api/**"
+      - ".github/workflows/spring-ci.yml"
+  # lancement manuel depuis l'onglet Actions
+  workflow_dispatch:
+
+# un seul run par branche/PR : un nouveau push annule le run precedent
+concurrency:
+  group: spring-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# moindre privilege : lecture seule du depot pour tout le workflow
+permissions:
+  contents: read
+
+# toutes les commandes "run" s'executent dans spring-api/
+defaults:
+  run:
+    working-directory: spring-api
+
+jobs:
+  build-test:
+    name: Build et tests (Maven)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # MySQL jetable pour les tests d'integration (identifiants de test uniquement, pas un secret)
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: test_db
+        ports:
+          - 3306:3306
+        # ping AVEC identifiants : sans eux, mysqladmin peut repondre trop tot
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+          --health-start-period=20s
+
+    # Spring lit SPRING_DATASOURCE_* (relaxed binding), pas DB_HOST/DB_USERNAME
+    env:
+      SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:3306/test_db?useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+
+    steps:
+      # recupere le code du commit teste
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # JDK 21 Temurin + cache du depot Maven local (~/.m2), cle calculee sur les pom.xml
+      - name: Installer Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: spring-api/pom.xml
+
+      # Variante manuelle du lab (equivalente a cache: maven), gardee en commentaire :
+      # - name: Cache Maven
+      #   uses: actions/cache@v6
+      #   with:
+      #     path: ~/.m2/repository
+      #     key: ${{ runner.os }}-maven-${{ hashFiles('spring-api/pom.xml') }}
+      #     restore-keys: ${{ runner.os }}-maven-
+
+      # exemple de secret (etape 13) : on verifie seulement qu'il existe, on ne l'affiche jamais
+      - name: Verifier le secret API_KEY (sans l'afficher)
+        env:
+          API_KEY: ${{ secrets.API_KEY }}
+        run: |
+          if [ -n "$API_KEY" ]; then
+            echo "Secret API_KEY configure"
+          else
+            echo "::notice::Secret API_KEY absent : les tests utilisent leur propre cle de test"
+          fi
+
+      # filet de securite : attendre que MySQL accepte vraiment les connexions
+      - name: Attendre MySQL
+        run: |
+          for i in $(seq 1 30); do
+            if mysqladmin ping -h 127.0.0.1 -uroot -proot --silent; then
+              echo "MySQL pret"; exit 0
+            fi
+            echo "MySQL pas encore pret ($i/30)"; sleep 2
+          done
+          echo "MySQL injoignable"; exit 1
+
+      # le wrapper doit etre executable (bit x enregistre dans Git, securite en plus)
+      - name: Rendre mvnw executable
+        run: chmod +x mvnw
+
+      # une seule commande : compile, tests unitaires (surefire), package, tests d'integration (failsafe)
+      # (le lab lancait "package" puis "test" : les tests tournaient deux fois)
+      - name: Build et tests
+        run: ./mvnw -B -ntp verify
+
+      # rapports JUnit XML, publies meme si les tests echouent
+      - name: Publier les rapports JUnit
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: spring-junit-reports
+          path: |
+            spring-api/target/surefire-reports/
+            spring-api/target/failsafe-reports/
+          if-no-files-found: warn
+          retention-days: 14
+
+      # resume des tests dans la page du run (sans action tierce)
+      - name: Resume des tests
+        if: always()
+        run: |
+          {
+            echo "### Tests Spring Boot"
+            echo ""
+            echo "| Rapport | Tests | Echecs | Erreurs | Ignores |"
+            echo "|---|---|---|---|---|"
+            for f in target/surefire-reports/TEST-*.xml target/failsafe-reports/TEST-*.xml; do
+              [ -f "$f" ] || continue
+              line=$(grep -m1 -o '<testsuite [^>]*>' "$f")
+              t=$(echo "$line" | grep -o 'tests="[0-9]*"' | grep -o '[0-9]*')
+              fa=$(echo "$line" | grep -o 'failures="[0-9]*"' | grep -o '[0-9]*')
+              e=$(echo "$line" | grep -o 'errors="[0-9]*"' | grep -o '[0-9]*')
+              s=$(echo "$line" | grep -o 'skipped="[0-9]*"' | grep -o '[0-9]*')
+              echo "| $(basename "$f") | $t | $fa | $e | $s |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # exercice 3 : notification Slack si un job a echoue (ignoree proprement sans webhook)
+  notify-failure:
+    needs: [build-test]
+    if: failure()
+    uses: ./.github/workflows/notify-slack.yml
+    secrets:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
