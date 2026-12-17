@@ -3,7 +3,7 @@
 # l'image ne depend plus d'un "mvn package" lance avant sur la machine.
 
 # ---- Etape 1 : compilation avec le wrapper Maven (meme outil que la CI) ----
-FROM eclipse-temurin:21-jdk-alpine AS build
+FROM eclipse-temurin:25-jdk-alpine AS build
 WORKDIR /src
 # wrapper et pom d'abord pour garder les dependances en cache
 COPY .mvn .mvn
@@ -19,7 +19,7 @@ RUN java -Djarmode=tools -jar target/app.jar extract --layers --launcher --desti
  && mkdir -p extracted/snapshot-dependencies
 
 # ---- Etape 2 : image d'execution, JRE seulement ----
-FROM eclipse-temurin:21-jre-alpine AS runtime
+FROM eclipse-temurin:25-jre-alpine AS runtime
 # correctifs de securite des paquets Alpine, puis utilisateur non root
 RUN apk upgrade --no-cache \
  && addgroup -S app && adduser -S app -G app
