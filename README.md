@@ -394,12 +394,47 @@ Autres points rencontres :
 
 ## Preuves d'execution
 
-A completer apres le push (voir `docs/PUSH_AND_VERIFY.md`, section 9) :
+Depot : https://github.com/achakaj/backend-cicd-lab (premier push le 17/12/2026).
 
-- Spring Boot CI : lien du run vert
-- Express.js CI : lien du run vert
-- Laravel CI : lien du run vert
-- Docker Build : lien du run vert
-- CD Demo : lien du run vert (etape "Smoke tests")
-- Packages GHCR : capture de l'onglet Packages
-- `docker pull ghcr.io/<owner>/spring-api:latest` : sortie
+Au premier push, les trois CI ne se sont pas lancees : les filtres `paths` ne
+declenchent rien sur le tout premier push d'une branche. Je les ai lancees a la
+main avec "Run workflow" (`workflow_dispatch`), ensuite tout s'est enchaine.
+
+| Workflow | Run | Resultat |
+|---|---|---|
+| Spring Boot CI | [#4](https://github.com/achakaj/backend-cicd-lab/actions/runs/50177485978) | vert, 8 tests + 2 tests d'integration MySQL |
+| Express.js CI | [#2](https://github.com/achakaj/backend-cicd-lab/actions/runs/50177519327) | vert, rapport JUnit en artefact |
+| Laravel CI | [#3](https://github.com/achakaj/backend-cicd-lab/actions/runs/50177567371) | vert, rapport JUnit en artefact |
+| Docker Build | [#9](https://github.com/achakaj/backend-cicd-lab/actions/runs/50177758632) | vert (les runs #7 et #8 aussi, une image par CI) |
+| CD Demo | [#3](https://github.com/achakaj/backend-cicd-lab/actions/runs/50178188451) | vert, stack demarree et smoke tests OK |
+
+Les runs #1 et #2 de CD Demo sont verts mais sautent le deploiement : les trois
+images n'etaient pas encore toutes publiees (comportement prevu). Le run #3 est
+celui qui deploie vraiment.
+
+Pull de l'image depuis GHCR, sur ma machine :
+
+```
+$ docker pull ghcr.io/achakaj/spring-api:latest
+Digest: sha256:d3478c9a515c6185fc0ef0ddfce69fc62a531c61e4f83f44ed08902469fdd483
+Status: Downloaded newer image for ghcr.io/achakaj/spring-api:latest
+```
+
+Dependabot a ouvert 6 PR. Celle qui passe Spring Boot en 4.2.0 (PR #4) casse la
+CI Spring et le build Docker : la CI a bien bloque une mise a jour majeure. Je ne
+l'ai pas fusionnee.
+
+### Captures
+
+| | |
+|---|---|
+| Liste des runs | ![](docs/screenshots/01-actions-liste.png) |
+| Spring Boot CI | ![](docs/screenshots/02-spring-ci.png) |
+| Express.js CI | ![](docs/screenshots/03-express-ci.png) |
+| Laravel CI | ![](docs/screenshots/04-laravel-ci.png) |
+| Docker Build et rapport Trivy | ![](docs/screenshots/05-docker-build.png) |
+| CD Demo | ![](docs/screenshots/06-cd-demo.png) |
+| Smoke tests | ![](docs/screenshots/07-smoke-tests.png) |
+| Packages GHCR | ![](docs/screenshots/08-packages.png) |
+| Tags de spring-api | ![](docs/screenshots/09-package-spring-api.png) |
+| PR Dependabot Spring Boot 4 en echec | ![](docs/screenshots/10-dependabot-pr.png) |
