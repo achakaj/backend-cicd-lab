@@ -18,7 +18,7 @@
 	<properties>
 		<java.version>21</java.version>
 		<!-- 2.5.0 cible Boot 3.2, la ligne 2.10.x est celle compilee contre Boot 3.5.16 -->
-		<springdoc.version>2.10.2</springdoc.version>
+		<springdoc.version>3.3.0</springdoc.version>
 		<!-- correctifs de securite (alertes Trivy) : versions de patch plus recentes que celles de Boot 3.5.16 -->
 		<jackson-bom.version>2.21.10</jackson-bom.version>
 		<tomcat.version>10.1.63</tomcat.version>
