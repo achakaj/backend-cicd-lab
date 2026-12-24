@@ -3,7 +3,7 @@
 # Le lab utilise php:8.2-apache ; le composer.lock est resolu pour PHP 8.3 (Laravel 12), d'ou 8.3 ici.
 
 # ---- Etape 1 : dependances Composer (composer n'existe pas dans l'image php) ----
-FROM php:8.3-apache AS vendor
+FROM php:8.6-apache AS vendor
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 # git et unzip ne sont pas necessaires : --prefer-dist telecharge des archives zip lues par l'extension zip
 # version de libzip-dev non epinglee : etape de build seulement, absente de l'image finale
@@ -23,7 +23,7 @@ RUN composer dump-autoload --optimize --classmap-authoritative --no-dev \
  && php artisan l5-swagger:generate
 
 # ---- Etape 2 : image finale Apache ----
-FROM php:8.3-apache AS runtime
+FROM php:8.6-apache AS runtime
 # extension MySQL + opcache, mod_rewrite pour le .htaccess de Laravel
 # puis correctifs Debian et suppression des en-tetes de compilation (inutiles a l'execution, alertes Trivy)
 # hadolint ignore=DL3005
