@@ -1,5 +1,5 @@
 # Image de l'API Express (Lab 13). Pas d'etape de build : une app Express simple n'en a pas.
-FROM node:20-alpine
+FROM node:26-alpine
 
 ENV NODE_ENV=production
 WORKDIR /app
